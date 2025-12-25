@@ -1,0 +1,94 @@
+import requests
+import time
+import math
+import traceback
+
+# ====== 設定區 ======
+EEW_API = "https://twearthquake.zapto.org:30007/api/web/initialization"
+
+DISCORD_WEBHOOK = "https://discord.com/api/webhooks/1453649807754395751/6co3AOr353SPxjDf9jO4dZ-X2Zd-ET7H7bDTHVTvoY3BehqH3PcMuash3WPY8GZ6e-L4"
+
+# 所在地（台北，可自行改）
+MY_LAT = 25.0330
+MY_LON = 121.5654
+
+# 門檻
+MIN_MAG = 4.5
+MAX_DISTANCE = 200  # km
+
+# S 波速度 (km/s)
+S_WAVE_SPEED = 3.5
+
+# ====== 工具 ======
+def haversine(lat1, lon1, lat2, lon2):
+    R = 6371
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(dlon / 2) ** 2
+    )
+    return R * 2 * math.asin(math.sqrt(a))
+
+
+def send_discord(content):
+    payload = {
+        "username": "地震速報",
+        "content": content
+    }
+    requests.post(DISCORD_WEBHOOK, json=payload, timeout=5)
+
+
+# ====== 主程式 ======
+seen_events = set()
+
+print("EEW Discord Bot 啟動中…")
+
+while True:
+    try:
+        data = requests.get(EEW_API, timeout=5).json()
+        earthquakes = data.get("earthquake", [])
+
+        for eq in earthquakes:
+            eid = eq.get("id")
+            if not eid or eid in seen_events:
+                continue
+
+            mag = eq.get("magnitude", 0)
+            lat = eq.get("latitude")
+            lon = eq.get("longitude")
+            depth = eq.get("depth", "?")
+            location = eq.get("location", "未知")
+
+            if not lat or not lon:
+                continue
+
+            distance = haversine(MY_LAT, MY_LON, lat, lon)
+
+            if mag < MIN_MAG or distance > MAX_DISTANCE:
+                continue
+
+            seen_events.add(eid)
+
+            eta = int(distance / S_WAVE_SPEED)
+
+            msg = (
+                "⚠️ **地震速報（EEW）**\n\n"
+                f"📍 震央：{location}\n"
+                f"📏 規模：M{mag}\n"
+                f"⬇️ 深度：{depth} km\n"
+                f"📐 距離你：約 {int(distance)} km\n\n"
+                f"⏱ **預估 {eta} 秒後抵達**\n"
+                "請注意安全"
+            )
+
+            send_discord(msg)
+            print("已發送速報：", eid)
+
+    except Exception:
+        print("錯誤，等待重試")
+        traceback.print_exc()
+
+    time.sleep(5)
